@@ -7,15 +7,14 @@ from torch import optim
 from tqdm import tqdm
 from threading import Lock
 
-# Create a print lock for synchronized printing
+# syncronization
 print_lock = Lock()
 
 def train(model, dataset, client_id=None):
-    epochs = 3
-    learningRate = 0.01
-    momentum = 0.5
-    optimizer = optim.SGD(model.parameters(), lr=learningRate, momentum=momentum)
-    criterion = nn.NLLLoss()  # works for any n_classes
+    epochs = 20
+    learningRate = 0.001
+    optimizer = optim.Adam(model.parameters(), lr=learningRate)
+    criterion = nn.CrossEntropyLoss() 
 
     with print_lock:
         print(" ")
@@ -26,7 +25,7 @@ def train(model, dataset, client_id=None):
 
     for epoch in range(epochs):
         epochLoss = 0
-        # Disable tqdm for cleaner output
+
         for input, target in dataset:
             optimizer.zero_grad()
             output = model(input)

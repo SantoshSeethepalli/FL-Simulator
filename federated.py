@@ -1,6 +1,7 @@
 import sys
 sys.dont_write_bytecode = True
 
+import json
 import time
 from copy import deepcopy
 from threading import Thread, Lock
@@ -58,8 +59,13 @@ def fedAvg(models):
 
 def federated():
     global clientModels
+
     config = FederatedConfig()
-    
+
+    # Show sample images before FL rounds
+    print("Showing sample images from the dataset...")
+    dataset_loader.show_sample_images(num_images=16, isTrainDataset=True)
+
     client_times = [[] for _ in range(config.clientNum)]
     round_accuracies = []
     avg_round_times = []
@@ -72,7 +78,7 @@ def federated():
 
     testSet = dataset_loader.load_dataset(isTrainDataset=False)
     testLoader = dataset_loader.get_dataloader(testSet)
-    
+
     # Initialize CNN (reads n_classes from updated model/layers.py)
     serverModel = CNN()
 
@@ -107,7 +113,14 @@ def federated():
         print(" " * 50)
         print(f"Round Accuracy: {testAcc:.4f}")
 
+
     print(f"Final Model Accuracy: {round_accuracies[-1]:.4f}")
+
+    # Final model weights -> JSON
+    final_weights = {k: v.cpu().numpy().tolist() for k, v in serverModel.state_dict().items()}
+    with open("final_model.json", "w") as f:
+        json.dump(final_weights, f)
+    print("Final model weights saved to final_model.json")
 
     plotting.plot_accuracy_vs_rounds(round_accuracies, config.trainingRounds)
     plotting.plot_client_training_times(client_times, avg_round_times, config.trainingRounds)

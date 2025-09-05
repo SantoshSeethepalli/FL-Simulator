@@ -1,3 +1,24 @@
+import matplotlib.pyplot as plt
+
+def show_sample_images(num_images=16, isTrainDataset=True):
+    """Display a grid of sample images from the dataset."""
+    dataset = load_dataset(isTrainDataset)
+    loader = get_dataloader(dataset, batchSize=num_images)
+    images, labels = next(iter(loader))
+    images = images[:num_images]
+    labels = labels[:num_images]
+    # Unnormalize for display
+    images = images * 0.5 + 0.5
+    n_rows = int(num_images ** 0.5)
+    n_cols = int(num_images / n_rows)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(n_cols*2, n_rows*2))
+    for i, ax in enumerate(axes.flat):
+        img = images[i].permute(1, 2, 0).cpu().numpy()
+        ax.imshow(img)
+        ax.set_title(f"Label: {labels[i].item()}")
+        ax.axis('off')
+    plt.tight_layout()
+    plt.show()
 import sys
 sys.dont_write_bytecode = True
 import os
@@ -10,26 +31,29 @@ from medmnist.dataset import PathMNIST
 
 from torchvision import transforms
 
-# Choose MedNIST dataset type: 'pathmnist', 'chestmnist', 'dermamnist', etc.
-DATA_FLAG = 'pathmnist'  
+DATA_FLAG = 'pathmnist'   # available medNIST dataset type = 'pathmnist' | 'chestmnist' | 'dermamnist' etc
 info = INFO[DATA_FLAG]
-n_channels = info['n_channels']  # number of channels
+n_channels = info['n_channels']
 n_classes = len(info['label'])
 
 # Transformation
 data_transform = transforms.Compose([
+    transforms.RandomResizedCrop(28, scale=(0.8, 1.0)),
+    transforms.RandomHorizontalFlip(),
+    transforms.RandomVerticalFlip(),
+    transforms.RandomRotation(15),
+    transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.05),
     transforms.ToTensor(),
     transforms.Normalize(mean=[.5]*n_channels, std=[.5]*n_channels)
 ])
 
-# Custom dataset wrapper to handle target format
 class MedMNISTWrapper(Dataset):
     def __init__(self, dataset):
         self.dataset = dataset
     
     def __getitem__(self, index):
         img, target = self.dataset[index]
-        # Convert target to a scalar by taking first element
+
         target = target.squeeze()
         return img, target
     
@@ -39,7 +63,7 @@ class MedMNISTWrapper(Dataset):
 def load_dataset(isTrainDataset=True) -> Dataset:
     split = 'train' if isTrainDataset else 'test'
     
-    # Create the data directory if it doesn't exist
+
     data_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data")
     os.makedirs(data_dir, exist_ok=True)
     
@@ -49,10 +73,11 @@ def load_dataset(isTrainDataset=True) -> Dataset:
         transform=data_transform,
         download=True
     )
-    # Wrap the dataset to handle target format
+
     return MedMNISTWrapper(medmnistDataset)
 
 def split_client_datasets(dataset, clientNum, roundNum):
+    ""
     countPerSet = len(dataset) // (clientNum * roundNum)
     clientDatasets = [[] for _ in range(clientNum)]
     for client in range(clientNum):
