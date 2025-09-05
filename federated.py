@@ -16,7 +16,6 @@ from Federated import plotting
 clientModels = []
 clientModelsLock = Lock()
 
-# Set number of classes according to MedNIST
 n_classes = 9  # e.g., PathMNIST has 9 classes
 
 def clientTraining(serverModel, clientDatasets, client, round, epsilon, sensitivity, privacy_scheme, delta=None):
@@ -26,15 +25,27 @@ def clientTraining(serverModel, clientDatasets, client, round, epsilon, sensitiv
     clientTrainingSet = clientDatasets[client][round]
     trainLoader = dataset_loader.get_dataloader(clientTrainingSet)
     clientModel = deepcopy(serverModel)
-    trainedClientModel = train(clientModel, trainLoader, client_id=client)  # Pass client_id here
+    trainedClientModel = train(clientModel, trainLoader, client_id=client)
 
+    # Apply differential privacy to model updates
     with torch.no_grad():
         for server_param, trained_param in zip(serverModel.parameters(), trainedClientModel.parameters()):
+            # Compute gradient update
             update = trained_param.data - server_param.data
-            private_update = torch.tensor(
-                apply_privacy(update.numpy(), scheme=privacy_scheme, epsilon=epsilon, sensitivity=sensitivity, delta=delta)
-            )
-            trained_param.data = server_param.data + private_update.to(trained_param.dtype)
+            
+            # Apply privacy mechanism with clipping and noise
+            if privacy_scheme != 'none':
+                private_update = apply_privacy(
+                    update.numpy(),
+                    scheme=privacy_scheme,
+                    epsilon=epsilon,
+                    sensitivity=sensitivity,
+                    delta=delta
+                )
+                update = torch.tensor(private_update, dtype=update.dtype)
+            
+            # Apply the private update
+            trained_param.data = server_param.data + update
 
     training_time = time.time() - start_time
 
@@ -57,73 +68,152 @@ def fedAvg(models):
             param.data = param.data.float()
     return averagedModel
 
-def federated():
-    global clientModels
-
-    config = FederatedConfig()
-
-    # Show sample images before FL rounds
-    print("Showing sample images from the dataset...")
-    dataset_loader.show_sample_images(num_images=16, isTrainDataset=True)
-
-    client_times = [[] for _ in range(config.clientNum)]
-    round_accuracies = []
-    avg_round_times = []
-
-    # Load MedNIST dataset
-    trainSet = dataset_loader.load_dataset(isTrainDataset=True)
+def run_fl_training(trainSet, valSet, testSet, config, results):
+    """Thread function to run FL training"""
+    valLoader = dataset_loader.get_dataloader(valSet)
+    testLoader = dataset_loader.get_dataloader(testSet)
     clientDatasets = dataset_loader.split_client_datasets(
         trainSet, config.clientNum, config.trainingRounds
     )
-
-    testSet = dataset_loader.load_dataset(isTrainDataset=False)
-    testLoader = dataset_loader.get_dataloader(testSet)
-
-    # Initialize CNN (reads n_classes from updated model/layers.py)
+    
+    fl_accuracies = []
+    fl_times = []
+    best_acc = 0
+    best_model = None
+    
     serverModel = CNN()
-
     for round in range(config.trainingRounds):
         round_start_time = time.time()
-        print(f"Round {round+1}/{config.trainingRounds}")
+        print(f"\nFL Round {round+1}/{config.trainingRounds}")
 
         clientModels.clear()
         clientThreads = []
         for client in range(config.clientNum):
             t = Thread(
-                target=clientTraining, args=(serverModel, clientDatasets, client, round, config.epsilon, config.sensitivity, config.privacy_scheme, config.delta)
+                target=clientTraining,
+                args=(serverModel, clientDatasets, client, round,
+                      config.epsilon, config.sensitivity, 
+                      config.privacy_scheme, config.delta)
             )
             t.start()
             clientThreads.append(t)
 
         for t in clientThreads:
             t.join()
-
-        round_times = {c['client_id']: c['time'] for c in clientModels}
-        for client_id, time_taken in round_times.items():
-            client_times[client_id].append(time_taken)
             
         models = [c['model'] for c in clientModels]
         serverModel = fedAvg(models)
         
+        # Validation accuracy for model selection
+        valAcc = test(serverModel, valLoader)
+        if valAcc > best_acc:
+            best_acc = valAcc
+            best_model = deepcopy(serverModel)
+            
+        # Test accuracy for reporting
         testAcc = test(serverModel, testLoader)
-        round_accuracies.append(testAcc)
+        fl_accuracies.append(testAcc)
         
-        avg_round_time = sum(c['time'] for c in clientModels) / len(clientModels)
-        avg_round_times.append(avg_round_time)
-        print(" " * 50)
-        print(f"Round Accuracy: {testAcc:.4f}")
+        round_time = time.time() - round_start_time
+        fl_times.append(round_time)
+        print(f"FL Round Val Accuracy: {valAcc:.4f}")
+        print(f"FL Round Test Accuracy: {testAcc:.4f}")
 
+    final_test_acc = test(best_model, testLoader)
+    print(f"Final FL Test Accuracy: {final_test_acc:.4f}")
+    results['fl'] = (fl_accuracies, fl_times)
 
-    print(f"Final Model Accuracy: {round_accuracies[-1]:.4f}")
+def run_ml_training(trainSet, valSet, testSet, config, results):
+    """Thread function to run ML training"""
+    ml_accuracies, ml_times = local_ml_training(
+        trainSet, 
+        valSet,
+        testSet, 
+        config,
+        epsilon=config.epsilon,
+        sensitivity=config.sensitivity,
+        privacy_scheme=config.privacy_scheme,
+        delta=config.delta
+    )
+    results['ml'] = (ml_accuracies, ml_times)
 
-    # Final model weights -> JSON
-    final_weights = {k: v.cpu().numpy().tolist() for k, v in serverModel.state_dict().items()}
-    with open("final_model.json", "w") as f:
-        json.dump(final_weights, f)
-    print("Final model weights saved to final_model.json")
+def federated():
+    global clientModels
+    config = FederatedConfig()
+    
+    # Load datasets
+    trainSet = dataset_loader.load_dataset(isTrainDataset=True)
+    testSet = dataset_loader.load_dataset(isTrainDataset=False)
 
-    plotting.plot_accuracy_vs_rounds(round_accuracies, config.trainingRounds)
-    plotting.plot_client_training_times(client_times, avg_round_times, config.trainingRounds)
+    results = {}
+
+    fl_thread = Thread(target=run_fl_training, 
+                      args=(trainSet, trainSet, testSet, config, results))  # trainSet used as valSet
+    ml_thread = Thread(target=run_ml_training, 
+                      args=(trainSet, trainSet, testSet, config, results))  # trainSet used as valSet
+
+    print("\nStarting parallel FL and ML training...")
+    fl_thread.start()
+    ml_thread.start()
+
+    fl_thread.join()
+    ml_thread.join()
+
+    try:
+        fl_accuracies, fl_times = results['fl']
+        ml_accuracies, ml_times = results['ml']
+        plotting.plot_fl_vs_ml_comparison(fl_accuracies, ml_accuracies, 
+                                        fl_times, ml_times, config.trainingRounds)
+    except KeyError as e:
+        print(f"Error: Missing results from {'FL' if 'fl' not in results else 'ML'} training")
+        return
+
+def local_ml_training(trainSet, valSet, testSet, config, epsilon=1.0, sensitivity=1.0, privacy_scheme='none', delta=None):
+    """Run local ML training without federation for comparison, with optional privacy"""
+    print("\nStarting Local ML Training...")
+    
+    trainLoader = dataset_loader.get_dataloader(trainSet)
+    valLoader = dataset_loader.get_dataloader(valSet)
+    testLoader = dataset_loader.get_dataloader(testSet)
+    
+    local_accuracies = []
+    local_times = []
+    model = CNN()
+    best_acc = 0
+    best_model = None
+    
+    for round in range(config.trainingRounds):
+        start_time = time.time()
+        print(f"\nLocal ML Round {round+1}/{config.trainingRounds}")
+        
+        # Train with validation
+        model = train(model, trainLoader, valLoader)
+        
+        # Apply privacy to model parameters if needed
+        if privacy_scheme != 'none':
+            with torch.no_grad():
+                for param in model.parameters():
+                    privatized = apply_privacy(param.data.numpy(), scheme=privacy_scheme, epsilon=epsilon, sensitivity=sensitivity, delta=delta)
+                    param.data = torch.tensor(privatized, dtype=param.data.dtype)
+        
+        # Validation for model selection
+        valAcc = test(model, valLoader)
+        if valAcc > best_acc:
+            best_acc = valAcc
+            best_model = deepcopy(model)
+            
+        # Test accuracy for reporting
+        testAcc = test(model, testLoader)
+        local_accuracies.append(testAcc)
+        
+        round_time = time.time() - start_time
+        local_times.append(round_time)
+        print(f"Round Val Accuracy: {valAcc:.4f}")
+        print(f"Round Test Accuracy: {testAcc:.4f}")
+        
+    final_test_acc = test(best_model, testLoader)
+    print(f"Final Local ML Test Accuracy: {final_test_acc:.4f}")
+    return local_accuracies, local_times
 
 if __name__ == "__main__":
     federated()

@@ -6,15 +6,16 @@ import torch.nn as nn
 from torch import optim
 from tqdm import tqdm
 from threading import Lock
+from copy import deepcopy
 
 # syncronization
 print_lock = Lock()
 
-def train(model, dataset, client_id=None):
-    epochs = 20
-    learningRate = 0.001
+def train(model, train_dataset, client_id=None):
+    epochs = 5
+    learningRate = 0.0001  # Reduced from 0.001 to 0.0001 for DP stability
     optimizer = optim.Adam(model.parameters(), lr=learningRate)
-    criterion = nn.CrossEntropyLoss() 
+    criterion = nn.CrossEntropyLoss()
 
     with print_lock:
         print(" ")
@@ -24,9 +25,10 @@ def train(model, dataset, client_id=None):
             print("Training:")
 
     for epoch in range(epochs):
+        model.train()
         epochLoss = 0
 
-        for input, target in dataset:
+        for input, target in train_dataset:
             optimizer.zero_grad()
             output = model(input)
             loss = criterion(output, target)
@@ -34,10 +36,12 @@ def train(model, dataset, client_id=None):
             optimizer.step()
             epochLoss += loss.item()
 
-        epochLoss /= len(dataset)
+        epochLoss /= len(train_dataset)
         
+        # Calculate training accuracy
+        train_acc = test(model, train_dataset)
         with print_lock:
-            print(f"Client {client_id if client_id is not None else ''} Epoch {epoch} Loss: {epochLoss:.4f}")
+            print(f"Client {client_id if client_id is not None else ''} Epoch {epoch} Loss: {epochLoss:.4f} Train Acc: {train_acc:.4f}")
 
     return model
 
