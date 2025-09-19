@@ -1,29 +1,19 @@
 import sys
 sys.dont_write_bytecode = True
-from Federated.privacy_techniques.laplace_dp import laplace_mechanism
-from Federated.privacy_techniques.gaussian_dp import gaussian_mechanism
+import numpy as np
 
-def apply_privacy(value, scheme='none', epsilon=1.0, sensitivity=1.0, delta=None, clip_value=0.5):
-    """
-    Apply the selected privacy scheme to the value with gradient clipping.
-    
-    Args:
-        value (ndarray): Input value/gradient to privatize
-        scheme (str): Privacy scheme ('none', 'laplace', 'gaussian')
-        epsilon (float): Privacy budget
-        sensitivity (float): L2 sensitivity after clipping
-        delta (float): Relaxation parameter for Gaussian mechanism
-        clip_value (float): Maximum L2 norm for gradient clipping [-0.5, 0.5]
-    
-    Returns:
-        ndarray: Privatized value with DP guarantees
-    """
-    if scheme == 'laplace':
-        return laplace_mechanism(value, epsilon, sensitivity, clip_value)
-    elif scheme == 'gaussian' and delta is not None:
-        return gaussian_mechanism(value, epsilon, sensitivity, delta)
-    elif scheme == 'none':
+def apply_privacy(value, scheme='none', epsilon=1.0, sensitivity=1.0, delta=None):
+    """Simple privacy mechanism"""
+    if scheme == 'none':
         return value
+    elif scheme == 'laplace':
+        scale = sensitivity / epsilon
+        noise = np.random.laplace(0, scale, size=value.shape)
+        return value + noise
+    elif scheme == 'gaussian' and delta is not None:
+        scale = sensitivity * np.sqrt(2 * np.log(1.25 / delta)) / epsilon
+        noise = np.random.normal(0, scale, size=value.shape)
+        return value + noise
     else:
-        print("Select between laplace | gaussian | none")
+        print(f"Unknown privacy scheme: {scheme}")
         return value

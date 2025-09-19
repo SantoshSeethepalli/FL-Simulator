@@ -1,50 +1,28 @@
-import matplotlib.pyplot as plt
-
-def show_sample_images(num_images=16, isTrainDataset=True):
-    """Display a grid of sample images from the dataset."""
-    dataset = load_dataset(isTrainDataset)
-    loader = get_dataloader(dataset, batchSize=num_images)
-    images, labels = next(iter(loader))
-    images = images[:num_images]
-    labels = labels[:num_images]
-    # Unnormalize for display
-    images = images * 0.5 + 0.5
-    n_rows = int(num_images ** 0.5)
-    n_cols = int(num_images / n_rows)
-    fig, axes = plt.subplots(n_rows, n_cols, figsize=(n_cols*2, n_rows*2))
-    for i, ax in enumerate(axes.flat):
-        img = images[i].permute(1, 2, 0).cpu().numpy()
-        ax.imshow(img)
-        ax.set_title(f"Label: {labels[i].item()}")
-        ax.axis('off')
-    plt.tight_layout()
-    plt.show()
 import sys
 sys.dont_write_bytecode = True
 import os
+import numpy as np
 
 import torch
 from torch.utils.data import DataLoader, Dataset, Subset
-import medmnist
 from medmnist import INFO
 from medmnist.dataset import PathMNIST
-
 from torchvision import transforms
 
-DATA_FLAG = 'pathmnist'   # available medNIST dataset type = 'pathmnist' | 'chestmnist' | 'dermamnist' etc
+DATA_FLAG = 'pathmnist'
 info = INFO[DATA_FLAG]
 n_channels = info['n_channels']
 n_classes = len(info['label'])
 
-# Transformation
-data_transform = transforms.Compose([
-    transforms.RandomResizedCrop(28, scale=(0.8, 1.0)),
-    transforms.RandomHorizontalFlip(),
-    transforms.RandomVerticalFlip(),
-    transforms.RandomRotation(15),
-    transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.05),
+# Simple transforms
+train_transform = transforms.Compose([
     transforms.ToTensor(),
-    transforms.Normalize(mean=[.5]*n_channels, std=[.5]*n_channels)
+    transforms.Normalize(mean=[0.5]*n_channels, std=[0.5]*n_channels)
+])
+
+test_transform = transforms.Compose([
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.5]*n_channels, std=[0.5]*n_channels)
 ])
 
 class MedMNISTWrapper(Dataset):
@@ -53,43 +31,55 @@ class MedMNISTWrapper(Dataset):
     
     def __getitem__(self, index):
         img, target = self.dataset[index]
-
         target = target.squeeze()
         return img, target
     
     def __len__(self):
         return len(self.dataset)
 
-def load_dataset(isTrainDataset=True) -> Dataset:
+def load_dataset(isTrainDataset=True):
+    """Load PathMNIST dataset"""
     split = 'train' if isTrainDataset else 'test'
+    transform = train_transform if isTrainDataset else test_transform
     
-
     data_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data")
     os.makedirs(data_dir, exist_ok=True)
     
-    medmnistDataset = PathMNIST(
+    medmnist_dataset = PathMNIST(
         root=data_dir,
         split=split,
-        transform=data_transform,
+        transform=transform,
         download=True
     )
-
-    return MedMNISTWrapper(medmnistDataset)
+    
+    return MedMNISTWrapper(medmnist_dataset)
 
 def split_client_datasets(dataset, clientNum, roundNum):
-    ""
-    countPerSet = len(dataset) // (clientNum * roundNum)
+    """Simple data distribution for clients"""
+    total_samples = len(dataset)
+    samples_per_client_round = total_samples // (clientNum * roundNum)
+    
     clientDatasets = [[] for _ in range(clientNum)]
-    for client in range(clientNum):
-        for round in range(roundNum):
-            low = countPerSet * (round + client * roundNum)
-            high = low + countPerSet
-            subsetIndices = [i for i in range(low, high)]
-            clientDatasets[client].append(Subset(dataset, subsetIndices))
+    
+    # Simple sequential distribution
+    start_idx = 0
+    for round_num in range(roundNum):
+        for client in range(clientNum):
+            end_idx = start_idx + samples_per_client_round
+            if end_idx > total_samples:
+                end_idx = total_samples
+                
+            indices = list(range(start_idx, end_idx))
+            np.random.shuffle(indices)  # Add some randomness
+            
+            clientDatasets[client].append(Subset(dataset, indices))
+            start_idx = end_idx
+            
+            if start_idx >= total_samples:
+                start_idx = 0  # Wrap around if needed
+    
     return clientDatasets
 
-def get_dataloader(dataset, batchSize=64):
-    dataloader = DataLoader(
-        dataset=dataset, batch_size=batchSize, shuffle=True, drop_last=True
-    )
-    return dataloader
+def get_dataloader(dataset, batch_size=32, shuffle=True):
+    """Simple dataloader creation"""
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, drop_last=True)
