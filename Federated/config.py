@@ -4,7 +4,6 @@ sys.dont_write_bytecode = True
 class FederatedConfig:
     def __init__(self):
         print("Federated Learning Configuration")
-        print("-" * 40)
         
         # Simple configuration with reasonable defaults
         self.clientNum = int(input("Number of clients (default 5): ") or 5)
@@ -26,4 +25,3 @@ class FederatedConfig:
         
         print(f"\nUsing {self.clientNum} clients for {self.trainingRounds} rounds")
         print(f"Privacy: {self.privacy_scheme}")
-        print("-" * 40)

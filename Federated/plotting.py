@@ -61,9 +61,9 @@ def plot_fl_vs_ml_comparison(fl_accuracies, ml_accuracies, fl_times, ml_times, t
     time_overhead = ((total_fl_time/total_ml_time - 1) * 100)
     
     # Print comparison summary
-    print("\n" + "="*50)
+    print("\n")
     print("COMPARISON SUMMARY")
-    print("="*50)
+    print("\n")
     print(f"Training Rounds: {training_rounds}")
     print(f"\nAccuracy Results:")
     print(f"  Federated Learning: {fl_accuracies[-1]:.4f}")
@@ -75,6 +75,6 @@ def plot_fl_vs_ml_comparison(fl_accuracies, ml_accuracies, fl_times, ml_times, t
     print(f"  FL Avg per Round:  {avg_fl_time:.1f} seconds")
     print(f"  ML Avg per Round:  {avg_ml_time:.1f} seconds")
     print(f"  Time Overhead:     {time_overhead:+.1f}%")
-    print("="*50)
+    print("\n")
     
     return fig, (ax1, ax2)

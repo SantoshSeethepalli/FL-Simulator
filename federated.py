@@ -85,17 +85,16 @@ def run_federated_learning(config):
     # Initialize server model
     server_model = CNN()
     accuracies = []
-    round_times = []  # Track time per round
+    round_times = []
     
     for round_num in range(config.trainingRounds):
-        round_start_time = time.time()  # Track round start time
-        print(f"\n--- Round {round_num + 1}/{config.trainingRounds} ---")
+        round_start_time = time.time() 
+        print(f"\n Round {round_num + 1}/{config.trainingRounds}")
         
-        # Clear previous round results
         global client_models_results
         client_models_results = []
         
-        # Create and start threads for all clients
+        # threads for all clients
         threads = []
         print(f"Starting {config.clientNum} client threads...")
         for client_id in range(config.clientNum):
@@ -159,7 +158,7 @@ def run_centralized_learning(config):
     
     for round_num in range(config.trainingRounds):
         round_start_time = time.time()  # Track round start time
-        print(f"\n--- Round {round_num + 1}/{config.trainingRounds} ---")
+        print(f"\n Round {round_num + 1}/{config.trainingRounds} ")
         
         # Train model
         model = train(model, train_loader)
@@ -181,7 +180,7 @@ def main():
     """Main function"""
     config = FederatedConfig()
     
-    print("\nStarting federated learning training...")
+    print("\nStarting federated learning training")
     start_time = time.time()
     
     # Run federated learning (multithreaded)
@@ -193,7 +192,6 @@ def main():
     print(f"Final FL Accuracy: {fl_accuracies[-1]:.4f}")
     
     # Plot FL results
-    print("\nGenerating Federated Learning plots...")
     plot_accuracy_vs_rounds(fl_accuracies, config.trainingRounds)
     
     run_ml = input("\nStart centralized ML for comparison? (y/n): ").strip().lower()
@@ -204,9 +202,7 @@ def main():
         ml_time = time.time() - ml_start_time
         
         # Print comparison results
-        print("\n" + "="*60)
-        print("COMPARISON RESULTS")
-        print("="*60)
+        print("----COMPARISON RESULTS.------")
         print(f"Federated Learning:")
         print(f"  - Final Accuracy: {fl_accuracies[-1]:.4f}")
         print(f"  - Total Training Time: {fl_time:.2f} seconds")
@@ -216,10 +212,9 @@ def main():
         print(f"  - Total Training Time: {ml_time:.2f} seconds")
         print(f"  - Average Round Time: {np.mean(ml_round_times):.2f} seconds")
         print(f"Total Time: {fl_time + ml_time:.2f} seconds")
-        print("="*60)
         
         # Generate comparison plots
-        print("\nGenerating comparison plots...")
+        print("\nGenerating comparison plots.")
         plot_fl_vs_ml_comparison(  # Updated function name
             fl_accuracies, 
             ml_accuracies, 
@@ -248,11 +243,11 @@ def main():
     else:
         print("\n" + "="*50)
         print("FINAL RESULTS")
-        print("="*50)
+        print("\n")
         print(f"Federated Learning Final Accuracy: {fl_accuracies[-1]:.4f}")
         print(f"Training Time: {fl_time:.2f} seconds")
         print(f"Average Round Time: {np.mean(fl_round_times):.2f} seconds")
-        print("="*50)
+        print("\n")
 
 if __name__ == "__main__":
     main()
