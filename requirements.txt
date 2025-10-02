@@ -4,3 +4,4 @@ tqdm
 monai
 numpy
 medmnist
+matplotlib
