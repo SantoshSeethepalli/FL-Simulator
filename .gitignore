@@ -5,7 +5,15 @@ env/
 *.pyc
 __pycache__/
 
-# Data and Models
+# Data files (but keep Python source)
+data/*.npz
+data/*.csv
+data/*.npy
+data/PathMNIST/
+data/raw/
+data/processed/
+
+# Model checkpoints
 saved_models/
 *.pth
 *.pt
